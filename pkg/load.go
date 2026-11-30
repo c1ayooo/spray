@@ -29,7 +29,9 @@ func LoadPorts() error {
 func LoadFingers() error {
 	var err error
 	ActivePath = ActivePath[:0]
-	if httpData := LoadConfig("http"); len(httpData) > 0 {
+	if source := injectedFingerEngine(); source != nil {
+		FingerEngine = source
+	} else if httpData := LoadConfig("http"); len(httpData) > 0 {
 		httpFingers, err := fingerslib.LoadFingers(httpData)
 		if err != nil {
 			return err

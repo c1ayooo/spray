@@ -51,16 +51,17 @@ run `go mod tidy` there, and rebuild both repositories.
 
 ### Registered upstream files by exact path
 
-None. The maintained branch adds no hooks to upstream files; it carries only
-fork-owned new files.
-
 | Upstream file | Patch | Budget | Reason | Test | Rollback |
 | --- | --- | --- | --- | --- | --- |
-| — | — | — | — | — | — |
+| `pkg/load.go` | 3 | `LoadFingers` uses the engine registered through `pkg.SetFingerSource` (or `pkg/injectedFingerEngine`) instead of rebuilding from the resource bytes; the per-call `--finger-file`/URL files still load on top through `LoadDynamicFingers`. The source is a live closure, so an sdk `Reload` is visible on the next call. | `pkg/additions_fingers_test.go`; the engine's `tools/scan/engine/hot_spray_command_test.go` drives the pseudo-command path. | Delete the two-line branch and `pkg/additions_fingers.go`; the command rebuilds from resources again. |
 
 ### Local patches
 
-None.
+- **the `spray` pseudo-command uses the runtime finger engine (2026-12-01, 4zrcin 37 #04)** — `spraycore.RunWithArgs` (the model-facing `spray` command) calls `option.Prepare` → `LoadDynamicFingers` → `pkg.LoadFingers`, which rebuilt `pkg.FingerEngine` from `LoadConfig("http"/"socket")` on every call and overwrote the engine the sdk had injected, including the instance fingerprints. `LoadFingers` now prefers a source registered by a runtime owner; `pkg/additions_fingers.go` (fork-owned) holds `SetFingerSource(func() *fingers.Engine)` and reads the source on every call. The sdk registers its live container through `spray/fingers_source.go` in the 4zgears spray module, and the engine's scan assembly calls it once. `--finger-file` and URL fingerprints still stack on the injected engine in `LoadDynamicFingers`.
+  - hooks: `pkg/load.go` (3 added lines)
+  - fork-owned files: `pkg/additions_fingers.go`, `pkg/additions_fingers_test.go`
+  - tests: `go test ./pkg ./core` (the upstream `TestE2E_CrawlHonorsMaxLength` failure predates this branch); the end-to-end proof is the engine's `tools/scan/engine/hot_spray_command_test.go`.
+  - rollback: drop the `pkg/load.go` branch and the new files; the command rebuilds from resources again.
 
 ### Fork-owned files
 
@@ -68,6 +69,10 @@ None.
   runtime interfaces (add / remove / replace / reload for each resource kind)
   land here in later tickets. They are fork-owned files, not edits to upstream
   files.
+- `pkg/additions_fingers.go` — the live finger-engine source
+  (`SetFingerSource` / `injectedFingerEngine`) read by `LoadFingers`.
+- `pkg/additions_fingers_test.go` — pins that the source replaces the rebuild
+  and is read again on every call.
 
 ## Tests
 
