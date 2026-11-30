@@ -146,6 +146,7 @@ func LoadTemplates() error {
 			}
 		}
 	}
+	SnapshotBuiltinExtracts(extracts)
 
 	// Load spray proton templates for high-performance extraction
 	if err := LoadSprayProton(); err != nil {
@@ -155,6 +156,7 @@ func LoadTemplates() error {
 	ReloadInstanceRules()
 	ReloadInstanceCommon()
 	ReloadInstanceDicts()
+	ReloadInstanceExtracts()
 	return nil
 }
 
