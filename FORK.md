@@ -54,6 +54,7 @@ run `go mod tidy` there, and rebuild both repositories.
 | Upstream file | Patch | Budget | Reason | Test | Rollback |
 | --- | --- | --- | --- | --- | --- |
 | `pkg/load.go` | 3 | `LoadFingers` uses a per-call copy of the engine registered through `pkg.SetFingerSource` (or `pkg/injectedFingerEngine`) instead of rebuilding from the resource bytes; the per-call `--finger-file`/URL files still load on top through `LoadDynamicFingers`, but onto the copy, so they never write the sdk's live container. The source is a live closure, so an sdk `Reload` is visible on the next call. | `pkg/additions_fingers_test.go`; the engine's `tools/scan/engine/hot_spray_command_test.go` drives the pseudo-command path (including the no-residue call). | Delete the branch and `pkg/additions_fingers.go`; the command rebuilds from resources again. |
+| `core/option.go` | 3 | `BuildPlugin`'s `--poc` branch calls `pkg.LoadPocTemplates(opt.PocConfig)` instead of the inline `LoadNeutron`/`LoadNeutronTemplatesFromDir` pair. With a runtime source the function uses the sdk neutron engine's current templates on a fresh slice and parses the per-call directory onto the same slice (dir first, so an explicit id wins); without a source it calls the same upstream functions. | `pkg/additions_pocs_test.go`; the engine's `tools/scan/engine/hot_spray_poc_test.go` drives the pseudo-command path. | Restore the inline if/else and delete `pkg/additions_pocs.go`; the command loads POCs from the resource bytes again. |
 
 ### Local patches
 
@@ -62,6 +63,11 @@ run `go mod tidy` there, and rebuild both repositories.
   - fork-owned files: `pkg/additions_fingers.go`, `pkg/additions_fingers_test.go`
   - tests: `go test ./pkg ./core` (the upstream `TestE2E_CrawlHonorsMaxLength` failure predates this branch); the end-to-end proof is the engine's `tools/scan/engine/hot_spray_command_test.go` (add / second add / delete / rewrite / `--finger-file` / no-residue next call).
   - rollback: drop the `pkg/load.go` branch and the new files; the command rebuilds from resources again.
+- **the `spray` pseudo-command uses the runtime POC set (2026-12-01, 4zrcin 37 #05)** — `BuildPlugin` (`--poc`) loaded the POC templates from `LoadConfig("neutron")` (the built-in `neutron.bin` plus cyberhub) or from `--poc-config` on every call, never from the sdk neutron engine, so the command missed hot-added instance POCs, kept running a deleted one and ran an overridden built-in's old version. `BuildPlugin` now calls `pkg.LoadPocTemplates`; with a source registered by `pkg.SetPocSource` it copies the source's current template slice (never writing it), parses and compiles a per-call `--poc-config` directory fresh, places that directory's templates first (an explicit per-call id wins) and rebuilds the finger/brute indexes. Without a source it calls the upstream `LoadNeutron` / `LoadNeutronTemplatesFromDir`, so the no-source behavior is unchanged. The sdk registers its live neutron set through `spray/pocs_source.go` in the 4zgears spray module, and the engine's scan assembly calls it once.
+  - hooks: `core/option.go` (3 added lines)
+  - fork-owned files: `pkg/additions_pocs.go`
+  - tests: `go test ./pkg ./core` (the upstream `TestE2E_CrawlHonorsMaxLength` failure predates this branch); the end-to-end proof is the engine's `tools/scan/engine/hot_spray_poc_test.go` (add / second add / delete / built-in override / `--poc-config` per-call + no-residue).
+  - rollback: restore the inline `LoadNeutron`/`LoadNeutronTemplatesFromDir` branch and delete `pkg/additions_pocs.go`; the command loads POCs from resources again.
 
 ### Fork-owned files
 
@@ -75,6 +81,10 @@ run `go mod tidy` there, and rebuild both repositories.
 - `pkg/additions_fingers_test.go` — pins that the source is read again on every
   call, that the per-call file never writes the live source, and that the next
   call has no residue.
+- `pkg/additions_pocs.go` — the live POC template source
+  (`SetPocSource` / `injectedPocTemplates`) and the per-command loader
+  (`LoadPocTemplates`, `loadPocDirTemplates`, `installPocTemplates`) read by
+  `BuildPlugin`'s `--poc` branch.
 
 ## Tests
 

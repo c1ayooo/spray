@@ -1004,14 +1004,8 @@ func (opt *Option) BuildPlugin(r *Runner) error {
 		if !pkg.EnableAllFingerEngine {
 			pkg.EnableAllFingerEngine = true
 		}
-		if opt.PocConfig != "" {
-			if err := pkg.LoadNeutronTemplatesFromDir(opt.PocConfig); err != nil {
-				return err
-			}
-		} else {
-			if err := pkg.LoadNeutron(); err != nil {
-				return err
-			}
+		if err := pkg.LoadPocTemplates(opt.PocConfig); err != nil {
+			return err
 		}
 	}
 
