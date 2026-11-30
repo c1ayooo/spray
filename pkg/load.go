@@ -88,6 +88,7 @@ func LoadTemplates() error {
 	if err != nil {
 		return err
 	}
+	SnapshotBuiltinRules()
 
 	// load default words
 	var dicts map[string]string
@@ -124,6 +125,7 @@ func LoadTemplates() error {
 		}
 		mask.SpecialWords[k] = t
 	}
+	SnapshotBuiltinCommon(keywords)
 
 	// Load legacy extractors (still used for URL crawl regexps: js, url)
 	var extracts []*parsers.Extractor
@@ -150,6 +152,8 @@ func LoadTemplates() error {
 		return err
 	}
 
+	ReloadInstanceRules()
+	ReloadInstanceCommon()
 	ReloadInstanceDicts()
 	return nil
 }
@@ -196,6 +200,9 @@ func LoadFoundKeys() error {
 		}
 		docs = append(docs, doc)
 	}
+	// Instance found_keys templates come first so an instance id wins over the
+	// built-in of the same id (AppendProtonTemplates keeps the first occurrence).
+	docs = append(instanceProtonDocs(ProtonKindFoundKeys), docs...)
 	return AppendProtonTemplates(docs)
 }
 

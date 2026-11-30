@@ -9,10 +9,10 @@ import (
 
 	"github.com/chainreactors/files"
 	"github.com/chainreactors/logs"
-	"github.com/chainreactors/utils/parsers"
 	"github.com/chainreactors/spray/core/ihttp"
 	"github.com/chainreactors/spray/pkg"
 	"github.com/chainreactors/utils/iutils"
+	"github.com/chainreactors/utils/parsers"
 	"github.com/jessevdk/go-flags"
 )
 
@@ -139,6 +139,9 @@ func RunWithArgs(ctx context.Context, args []string, opts RunOptions) error {
 		return ctx.Err()
 	default:
 	}
+
+	restore := pkg.SnapshotPseudoCommandState()
+	defer restore()
 
 	if opts.BeforePrepare != nil {
 		if err := opts.BeforePrepare(&option); err != nil {

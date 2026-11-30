@@ -9,9 +9,9 @@ import (
 
 	"github.com/chainreactors/neutron/operators"
 	"github.com/chainreactors/neutron/protocols"
-	"github.com/chainreactors/utils/parsers"
 	"github.com/chainreactors/proton/proton/file"
 	protonTmpl "github.com/chainreactors/proton/template"
+	"github.com/chainreactors/utils/parsers"
 	yaml "sigs.k8s.io/yaml/goyaml.v3"
 )
 
@@ -52,10 +52,10 @@ func LoadProtonTemplates(yamlDocs [][]byte) error {
 			tag = strings.TrimSpace(tag)
 			protonTagMap[tag] = append(protonTagMap[tag], tmpl.Id)
 		}
-
 	}
 
-	rebuildScanner()
+	snapshotBuiltinProtonsLocked()
+	reloadInstanceProtonsLocked()
 	return nil
 }
 
