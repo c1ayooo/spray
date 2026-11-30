@@ -102,6 +102,9 @@ func LoadTemplates() error {
 		}
 		Dicts[strings.TrimSuffix(name, ".txt")] = dict
 	}
+	// The rebuild above replaced Dicts; remember its built-ins and re-apply
+	// the instance layer at the end of this call (pkg/additions_dicts.go).
+	SnapshotBuiltinDicts()
 
 	// load mask
 	var keywords map[string]interface{}
@@ -147,6 +150,7 @@ func LoadTemplates() error {
 		return err
 	}
 
+	ReloadInstanceDicts()
 	return nil
 }
 
