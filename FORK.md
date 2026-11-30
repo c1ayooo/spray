@@ -53,7 +53,7 @@ run `go mod tidy` there, and rebuild both repositories.
 
 | Upstream file | Patch | Budget | Reason | Test | Rollback |
 | --- | --- | --- | --- | --- | --- |
-| `pkg/load.go` | 3 | `LoadFingers` uses a per-call copy of the engine registered through `pkg.SetFingerSource` (or `pkg/injectedFingerEngine`) instead of rebuilding from the resource bytes; the per-call `--finger-file`/URL files still load on top through `LoadDynamicFingers`, but onto the copy, so they never write the sdk's live container. The source is a live closure, so an sdk `Reload` is visible on the next call. | `pkg/additions_fingers_test.go`; the engine's `tools/scan/engine/hot_spray_command_test.go` drives the pseudo-command path (including the no-residue call). | Delete the branch and `pkg/additions_fingers.go`; the command rebuilds from resources again. |
+| `pkg/load.go` | 7 | `LoadFingers` uses a per-call copy of the engine registered through `pkg.SetFingerSource` (or `pkg/injectedFingerEngine`) instead of rebuilding from the resource bytes; the per-call `--finger-file`/URL files still load on top through `LoadDynamicFingers`, but onto the copy, so they never write the sdk's live container. The source is a live closure, so an sdk `Reload` is visible on the next call. `LoadTemplates` snapshots the built-in dictionaries right after its rebuild and re-applies the instance layer at the end (`SnapshotBuiltinDicts` / `ReloadInstanceDicts`). | `pkg/additions_fingers_test.go`, `pkg/additions_dicts_test.go`; the engine's `tools/scan/engine/hot_spray_command_test.go` and `exts/4zrules/dicts_test.go` drive the pseudo-command path. | Delete the finger branch and the two dictionary calls plus the fork-owned files; the command rebuilds from resources again. |
 | `core/option.go` | 3 | `BuildPlugin`'s `--poc` branch calls `pkg.LoadPocTemplates(opt.PocConfig)` instead of the inline `LoadNeutron`/`LoadNeutronTemplatesFromDir` pair. With a runtime source the function uses the sdk neutron engine's current templates on a fresh slice and parses the per-call directory onto the same slice (dir first, so an explicit id wins); without a source it calls the same upstream functions. | `pkg/additions_pocs_test.go`; the engine's `tools/scan/engine/hot_spray_poc_test.go` drives the pseudo-command path. | Restore the inline if/else and delete `pkg/additions_pocs.go`; the command loads POCs from the resource bytes again. |
 
 ### Local patches
@@ -68,6 +68,12 @@ run `go mod tidy` there, and rebuild both repositories.
   - fork-owned files: `pkg/additions_pocs.go`
   - tests: `go test ./pkg ./core` (the upstream `TestE2E_CrawlHonorsMaxLength` failure predates this branch); the end-to-end proof is the engine's `tools/scan/engine/hot_spray_poc_test.go` (add / second add / delete / built-in override / `--poc-config` per-call + no-residue).
   - rollback: restore the inline `LoadNeutron`/`LoadNeutronTemplatesFromDir` branch and delete `pkg/additions_pocs.go`; the command loads POCs from resources again.
+
+- **the dictionary runtime layer (2026-12-01, 4zrcin 37 #07)** — `LoadTemplates` rebuilds `pkg.Dicts` from the resource bytes on every call, so an instance dictionary written into the map would vanish at the next rebuild. `pkg/additions_dicts.go` (fork-owned) holds a typed instance layer: `AddInstanceDict`, `RemoveInstanceDict`, `SetInstanceDicts`, `ReloadInstanceDicts`, `InstanceDicts`; names are compared with `.txt` trimmed like spray loads them. `LoadTemplates` snapshots the built-ins after its own rebuild and re-applies the instance layer at the end; removing an entry restores the built-in of the same name, or removes the name when there is none. The rule brick is the only caller. A dictionary in `pkg.Dicts` shadows a same-named disk file (`LoadFileToSlice` checks the map first, with a warning), which is the same behavior a built-in preset already had.
+  - hooks: `pkg/load.go` (4 added lines: `SnapshotBuiltinDicts`, `ReloadInstanceDicts` and their comment)
+  - fork-owned files: `pkg/additions_dicts.go`, `pkg/additions_dicts_test.go`
+  - tests: `go test ./pkg ./core` (the upstream `TestE2E_CrawlHonorsMaxLength` failure predates this branch); the end-to-end proof is the engine's `exts/4zrules/dicts_test.go` through `spraycore.RunWithArgs -d`.
+  - rollback: drop the two `pkg/load.go` calls and the new files; a reload wipes instance dictionaries again.
 
 ### Fork-owned files
 
@@ -85,6 +91,11 @@ run `go mod tidy` there, and rebuild both repositories.
   (`SetPocSource` / `injectedPocTemplates`) and the per-command loader
   (`LoadPocTemplates`, `loadPocDirTemplates`, `installPocTemplates`) read by
   `BuildPlugin`'s `--poc` branch.
+- `pkg/additions_dicts.go` — the instance dictionary layer
+  (`AddInstanceDict` / `RemoveInstanceDict` / `SetInstanceDicts` /
+  `ReloadInstanceDicts` / `InstanceDicts`) and its built-in snapshot.
+- `pkg/additions_dicts_test.go` — pins cover, restore, whole-layer replace and
+  survival across a `LoadTemplates` rebuild.
 
 ## Tests
 
