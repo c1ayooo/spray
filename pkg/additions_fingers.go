@@ -49,7 +49,9 @@ func perCallFingerEngine(source *fingers.Engine) *fingers.Engine {
 	}
 	impl := source.Fingers()
 	if impl == nil {
-		return source
+		// No native implementation to copy. Returning the source would let a
+		// per-call file write the live container; return nil instead.
+		return nil
 	}
 	native := *impl
 	native.HTTPFingers = append(fingerslib.Fingers(nil), impl.HTTPFingers...)

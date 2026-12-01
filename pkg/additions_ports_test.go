@@ -88,3 +88,35 @@ func TestInstancePortPresetLayer(t *testing.T) {
 	}
 	SetInstancePortPresets(nil)
 }
+
+// Before the first Load there is no built-in snapshot; an instance write must
+// not publish an instance-only table into the process global. The next Load
+// merges the built-ins and the instance layer and publishes both.
+func TestPortLayerBeforeFirstLoadDoesNotPublish(t *testing.T) {
+	oldLayer := portInstances
+	oldPreset := PortPreset
+	portInstances = &portLayer{}
+	PortPreset = nil
+	t.Cleanup(func() {
+		portInstances = oldLayer
+		PortPreset = oldPreset
+		if err := LoadPorts(); err != nil {
+			t.Fatalf("LoadPorts: %v", err)
+		}
+	})
+
+	AddInstancePortPreset(&utils.PortConfig{Name: "hot-before-load", Ports: []string{"1"}})
+	if PortPreset != nil {
+		t.Fatalf("an instance write before the first Load published a table without built-ins: %v", PortPreset.NameMap)
+	}
+
+	if err := LoadPorts(); err != nil {
+		t.Fatalf("LoadPorts: %v", err)
+	}
+	if got := choicePorts(PortPreset, "hot-before-load"); !samePorts(got, []string{"1"}) {
+		t.Fatalf("the instance preset after the first Load = %v", got)
+	}
+	if len(PortPreset.NameMap) == 0 {
+		t.Fatal("the first Load published no built-in presets")
+	}
+}

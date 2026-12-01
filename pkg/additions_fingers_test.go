@@ -79,3 +79,11 @@ func TestLoadFingersUsesPerCallFingerSource(t *testing.T) {
 		t.Fatalf("a nil source did not restore the upstream rebuild path")
 	}
 }
+
+// A source without a native finger implementation must not be handed back as
+// the per-call engine: that would let a per-call file write the live source.
+func TestPerCallFingerEngineWithoutImplReturnsNil(t *testing.T) {
+	if got := perCallFingerEngine(&fingers.Engine{}); got != nil {
+		t.Fatal("perCallFingerEngine returned the live source for an engine without a native implementation")
+	}
+}

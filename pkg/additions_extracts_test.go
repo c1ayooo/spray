@@ -135,3 +135,92 @@ func TestInstanceExtractScansWithItsRegexps(t *testing.T) {
 		t.Fatalf("extract result = %v", got)
 	}
 }
+
+func extractSnapshot() map[string][]string {
+	out := make(map[string][]string)
+	for name, extract := range InstanceExtracts() {
+		out[name] = append([]string(nil), extract.Regexps...)
+	}
+	return out
+}
+
+func callWithoutPanic(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			t.Fatalf("panic: %v", recovered)
+		}
+	}()
+	fn()
+}
+
+// A malformed regexp from the brick is a bad input, not a node crash: Add and
+// Set return an error and leave the previous instance layer untouched.
+func TestInstanceExtractBadRegexIsRejectedWithoutPanic(t *testing.T) {
+	t.Cleanup(func() { SetInstanceExtracts(nil) })
+	if _, err := AddInstanceExtract(extractDoc("keep", nil, `keep-[a-z]+`)); err != nil {
+		t.Fatalf("AddInstanceExtract(keep): %v", err)
+	}
+	before := extractSnapshot()
+
+	callWithoutPanic(t, func() {
+		if _, err := AddInstanceExtract(extractDoc("bad", nil, `(`)); err == nil {
+			t.Fatal("AddInstanceExtract accepted a malformed regexp")
+		}
+	})
+	callWithoutPanic(t, func() {
+		if err := SetInstanceExtracts([][]byte{extractDoc("bad", nil, `(`)}); err == nil {
+			t.Fatal("SetInstanceExtracts accepted a malformed regexp")
+		}
+	})
+
+	if got := extractSnapshot(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("a rejected extract changed the layer: %v; want %v", got, before)
+	}
+}
+
+// InstanceExtracts hands out copies: changing a returned extractor must not
+// change the layer or the lookup index.
+func TestInstanceExtractReadsAreCopies(t *testing.T) {
+	t.Cleanup(func() { SetInstanceExtracts(nil) })
+	if _, err := AddInstanceExtract(extractDoc("hotcopy", nil, `hotcopy-[a-z]+`)); err != nil {
+		t.Fatalf("AddInstanceExtract: %v", err)
+	}
+
+	got := InstanceExtracts()
+	got["hotcopy"].Name = "changed"
+	got["hotcopy"].Regexps[0] = "changed"
+
+	again := InstanceExtracts()
+	if again["hotcopy"].Name != "hotcopy" {
+		t.Fatalf("the layer name was aliased: %q", again["hotcopy"].Name)
+	}
+	if !reflect.DeepEqual(again["hotcopy"].Regexps, []string{`hotcopy-[a-z]+`}) {
+		t.Fatalf("the layer regexps were aliased: %v", again["hotcopy"].Regexps)
+	}
+	if index := ExtractRegexps["hotcopy"]; len(index) != 1 || index[0].Regexps[0] != `hotcopy-[a-z]+` {
+		t.Fatalf("the lookup index was aliased: %v", extractNames(index))
+	}
+}
+
+// The built-in index is rebuilt in the order the resources were loaded. A tag
+// that equals a later name must behave as upstream does (the later name entry
+// wins); iterating a map made the result depend on the run.
+func TestExtractIndexFollowsBuiltinOrderOnNameTagCollision(t *testing.T) {
+	t.Cleanup(func() {
+		SetInstanceExtracts(nil)
+		if err := LoadTemplates(); err != nil {
+			t.Fatalf("LoadTemplates: %v", err)
+		}
+	})
+	alpha := &parsers.Extractor{Name: "alpha", Tags: []string{"beta"}}
+	beta := &parsers.Extractor{Name: "beta"}
+	for i := 0; i < 100; i++ {
+		SnapshotBuiltinExtracts([]*parsers.Extractor{alpha, beta})
+		ReloadInstanceExtracts()
+		got := ExtractRegexps["beta"]
+		if len(got) != 1 || got[0].Name != "beta" {
+			t.Fatalf("iteration %d: index[beta] = %v; want the later name entry to win", i, extractNames(got))
+		}
+	}
+}

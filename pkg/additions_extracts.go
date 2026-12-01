@@ -1,6 +1,9 @@
 package pkg
 
 import (
+	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
@@ -26,7 +29,7 @@ import (
 // that is not one of those still extracts with the preset's regexps.
 type extractLayer struct {
 	mu         sync.RWMutex
-	builtin    map[string]*parsers.Extractor
+	builtin    []*parsers.Extractor
 	instance   map[string]*parsers.Extractor
 	registered map[string]struct{} // proton template ids this layer added
 }
@@ -39,12 +42,12 @@ var extracts extractLayer
 func SnapshotBuiltinExtracts(builtin []*parsers.Extractor) {
 	extracts.mu.Lock()
 	defer extracts.mu.Unlock()
-	extracts.builtin = make(map[string]*parsers.Extractor, len(builtin))
+	extracts.builtin = extracts.builtin[:0]
 	for _, extract := range builtin {
 		if extract == nil || strings.TrimSpace(extract.Name) == "" {
 			continue
 		}
-		extracts.builtin[extract.Name] = extract
+		extracts.builtin = append(extracts.builtin, extract)
 	}
 }
 
@@ -121,21 +124,26 @@ func InstanceExtracts() map[string]*parsers.Extractor {
 	defer extracts.mu.RUnlock()
 	next := make(map[string]*parsers.Extractor, len(extracts.instance))
 	for name, extract := range extracts.instance {
-		next[name] = extract
+		next[name] = cloneExtract(extract)
 	}
 	return next
 }
 
 func applyInstanceExtractsLocked() {
 	ExtractRegexps = make(parsers.Extractors)
-	for name, extract := range extracts.builtin {
-		if _, overridden := extracts.instance[name]; overridden {
+	for _, extract := range extracts.builtin {
+		if _, overridden := extracts.instance[extract.Name]; overridden {
 			continue
 		}
 		indexExtractLocked(extract)
 	}
-	for _, extract := range extracts.instance {
-		indexExtractLocked(extract)
+	instanceNames := make([]string, 0, len(extracts.instance))
+	for name := range extracts.instance {
+		instanceNames = append(instanceNames, name)
+	}
+	sort.Strings(instanceNames)
+	for _, name := range instanceNames {
+		indexExtractLocked(extracts.instance[name])
 	}
 	registerInstanceExtractTemplatesLocked()
 }
@@ -219,6 +227,34 @@ func removeProtonTemplateLocked(id string) {
 	}
 }
 
+// cloneExtract copies one preset so a reader cannot change the layer or the
+// lookup index through the returned pointer.
+func cloneExtract(extract *parsers.Extractor) *parsers.Extractor {
+	if extract == nil {
+		return nil
+	}
+	return &parsers.Extractor{
+		Name:            extract.Name,
+		Regexps:         append([]string(nil), extract.Regexps...),
+		Tags:            append([]string(nil), extract.Tags...),
+		CompiledRegexps: append([]*regexp.Regexp(nil), extract.CompiledRegexps...),
+		Cases:           append([]string(nil), extract.Cases...),
+	}
+}
+
+// compileExtract turns parsers.Extractor.Compile's panic on a bad pattern into
+// an error, so a malformed instance file is rejected instead of crashing the
+// scan node.
+func compileExtract(extract *parsers.Extractor) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("extract %q: %v", extract.Name, recovered)
+		}
+	}()
+	extract.Compile()
+	return nil
+}
+
 // parseExtractDocs reads one extract YAML list and compiles its presets.
 func parseExtractDocs(doc []byte) ([]*parsers.Extractor, error) {
 	var parsed []*parsers.Extractor
@@ -234,7 +270,9 @@ func parseExtractDocs(doc []byte) ([]*parsers.Extractor, error) {
 		if extract.Name == "" {
 			continue
 		}
-		extract.Compile()
+		if err := compileExtract(extract); err != nil {
+			return nil, err
+		}
 		extracts = append(extracts, extract)
 	}
 	return extracts, nil
