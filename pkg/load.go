@@ -22,6 +22,7 @@ func LoadPorts() error {
 	if err != nil {
 		return err
 	}
+	ports = mergeInstancePortPresets(ports)
 	PortPreset = utils.NewPortPreset(ports)
 	return nil
 }

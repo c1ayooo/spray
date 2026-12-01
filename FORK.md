@@ -53,7 +53,7 @@ run `go mod tidy` there, and rebuild both repositories.
 
 | Upstream file | Patch | Budget | Reason | Test | Rollback |
 | --- | --- | --- | --- | --- | --- |
-| `pkg/load.go` | 17 | `LoadFingers` uses a per-call copy of the engine registered through `pkg.SetFingerSource` (or `pkg/injectedFingerEngine`) instead of rebuilding from the resource bytes; the per-call `--finger-file`/URL files still load on top through `LoadDynamicFingers`, but onto the copy, so they never write the sdk's live container. `LoadTemplates` snapshots the built-in dictionaries, rules, mask keywords and extract presets right after its rebuild and re-applies their instance layers at the end (`SnapshotBuiltinDicts`/`SnapshotBuiltinRules`/`SnapshotBuiltinCommon`/`SnapshotBuiltinExtracts` and the matching `ReloadInstance*`). `LoadFoundKeys` prepends the instance found_keys documents before the built-in docs so an instance id wins. | `pkg/additions_fingers_test.go`, `pkg/additions_dicts_test.go`, `pkg/additions_rules_common_test.go`, `pkg/additions_proton_test.go`, `pkg/additions_extracts_test.go`; the engine's `tools/scan/engine/hot_spray_command_test.go`, `hot_spray_poc_test.go`, `hot_spray_resources_test.go` and `exts/4zrules/dicts_test.go` drive the pseudo-command path. | Delete the finger branch, the instance hooks and the fork-owned files; the command rebuilds from resources again. |
+| `pkg/load.go` | 18 | `LoadPorts` merges the instance port presets over the parsed built-ins (`ports = mergeInstancePortPresets(ports)`), so a hot port table survives the rebuild. `LoadFingers` uses a per-call copy of the engine registered through `pkg.SetFingerSource` (or `pkg/injectedFingerEngine`) instead of rebuilding from the resource bytes; the per-call `--finger-file`/URL files still load on top through `LoadDynamicFingers`, but onto the copy, so they never write the sdk's live container. `LoadTemplates` snapshots the built-in dictionaries, rules, mask keywords and extract presets right after its rebuild and re-applies their instance layers at the end (`SnapshotBuiltinDicts`/`SnapshotBuiltinRules`/`SnapshotBuiltinCommon`/`SnapshotBuiltinExtracts` and the matching `ReloadInstance*`). `LoadFoundKeys` prepends the instance found_keys documents before the built-in docs so an instance id wins. | `pkg/additions_fingers_test.go`, `pkg/additions_dicts_test.go`, `pkg/additions_rules_common_test.go`, `pkg/additions_proton_test.go`, `pkg/additions_extracts_test.go`, `pkg/additions_ports_test.go`; the engine's `tools/scan/engine/hot_spray_command_test.go`, `hot_spray_poc_test.go`, `hot_spray_resources_test.go` and `exts/4zrules/dicts_test.go` drive the pseudo-command path. | Delete the finger branch, the port merge line, the instance hooks and the fork-owned files; the command rebuilds from resources again. |
 | `core/option.go` | 2 | `BuildPlugin`'s `--poc` branch calls `pkg.LoadPocTemplates(opt.PocConfig)` instead of the inline `LoadNeutron`/`LoadNeutronTemplatesFromDir` pair. With a runtime source the function uses the sdk neutron engine's current templates on a fresh slice and parses the per-call directory onto the same slice (dir first, so an explicit id wins); without a source it calls the same upstream functions. | `pkg/additions_pocs_test.go`; the engine's `tools/scan/engine/hot_spray_poc_test.go` drives the pseudo-command path. | Restore the inline if/else and delete `pkg/additions_pocs.go`; the command loads POCs from the resource bytes again. |
 | `pkg/proton.go` | 3 | `LoadProtonTemplates` snapshots the built-in proton set after its reset and re-applies the `spray_proton` instance layer (`snapshotBuiltinProtonsLocked`/`reloadInstanceProtonsLocked`), so an instance template survives the rebuild and a removed one restores the built-in of the same id. | `pkg/additions_proton_test.go`; the engine's `tools/scan/engine/hot_spray_resources_test.go` drives the pseudo-command path. | Drop the two calls and `pkg/additions_proton.go`; a rebuild wipes the instance proton layer. |
 | `core/run_with_args.go` | 4 | The pseudo-command snapshots the per-call globals before `Prepare` and restores them on the way out (`pkg.SnapshotPseudoCommandState`): the mask keywords and the proton set/scanner. `--keys`, `--prefix/--suffix/--ext` and a per-call `--extract-config` therefore never outlive the invocation. | `pkg/additions_proton_test.go` (snapshot restore) and the engine's `tools/scan/engine/hot_spray_resources_test.go` (per-call no-residue). | Drop the snapshot/defer; the per-call flags write the globals again. |
@@ -86,6 +86,12 @@ run `go mod tidy` there, and rebuild both repositories.
   - fork-owned files: `pkg/additions_rules.go`, `pkg/additions_common.go`, `pkg/additions_proton.go`, `pkg/additions_percall.go`, `pkg/additions_rules_common_test.go`, `pkg/additions_proton_test.go`
   - tests: `go test ./pkg ./core` (the upstream `TestE2E_CrawlHonorsMaxLength` failure predates this branch); the end-to-end proof is the engine's `tools/scan/engine/hot_spray_resources_test.go` (rule / keyword / spray_proton / found_keys: add, rewrite, delete, second change; per-call `--append-rule`/`--filter-rule`/`--keys`/`--suffix` no-residue).
   - rollback: drop the snapshot calls in `pkg/load.go` and `pkg/proton.go`, the `RunWithArgs` defer and the four new files; the pseudo-command reads only the resource bytes again.
+
+- **the spray port presets have an instance layer (2026-12-01, 4zrcin 37 #10)** — `LoadPorts` rebuilt `pkg.PortPreset` from `LoadConfig("port")` on every `pkg.Load()` (the pseudo-command calls it per invocation), so a hot preset could not be expressed and a same-name built-in could not be overridden. Fork-owned `pkg/additions_ports.go` holds `SetInstancePortPresets` / `AddInstancePortPreset` / `RemoveInstancePortPreset` / `InstancePortPresets`; `LoadPorts` snapshots the built-ins and merges the instance layer over them (same name replaces ports and tags, a new name is appended), so an entry survives a rebuild and a removed one restores the built-in.
+  - hooks: `pkg/load.go` (1 added line on top of the row above)
+  - fork-owned files: `pkg/additions_ports.go`, `pkg/additions_ports_test.go`
+  - tests: `go test ./pkg ./core`; the engine's `tools/scan/engine/hot_ports_test.go` reads the same preset from spray and zombie after one write.
+  - rollback: delete the merge line and the new file; `LoadPorts` rebuilds from the bytes only.
 
 ### Fork-owned files
 
@@ -129,6 +135,13 @@ run `go mod tidy` there, and rebuild both repositories.
 - `pkg/additions_rules_common_test.go`, `pkg/additions_proton_test.go`,
   `pkg/additions_extracts_test.go` — the layer cover/restore/reload and the
   per-call snapshot tests.
+
+- `pkg/additions_ports.go` — the port-preset instance layer:
+  `SetInstancePortPresets` / `AddInstancePortPreset` /
+  `RemoveInstancePortPreset` / `InstancePortPresets`, plus
+  `mergeInstancePortPresets`, which `LoadPorts` calls with the parsed
+  built-ins. The name is the preset name (`top1`, `web`, ...), matched
+  case-insensitively.
 
 ## Tests
 
